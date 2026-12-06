@@ -1498,8 +1498,17 @@ function looseBox(pcards, accounts) {
       h("label", { class: "row small", style: "gap:6px;white-space:nowrap;cursor:pointer" }, h("input", { type: "checkbox", checked: !c.hide_summary, style: "width:auto", onchange: async (e) => { const on = e.target.checked; e.target.disabled = true;
         try { await api(`/personal/accounts/${c.id}/visible`, { method: "PUT", body: { show: on } }); toast(on ? `${c.nickname}: se muestra en el Resumen.` : `${c.nickname}: oculta en el Resumen.`); } catch (err) { e.target.checked = !on; toast(err.message); } finally { e.target.disabled = false; } } }), "Mostrar en Resumen")))) : "";
 }
+function forgotPin() {
+  modal("Recuperar la clave", () => h("div", { class: "stack" },
+    h("p", { class: "small", style: "margin:0" }, "Te enviamos un código a tu correo de dueño. Con él se quita la clave y luego puedes poner una nueva."),
+    h("div", { class: "row", style: "gap:8px" }, h("button", { class: "btn sm", type: "button", onclick: async (e) => { await busy(e.currentTarget, async () => { await api("/personal/sfin/pin", { method: "POST", body: { action: "reset_request" } }); toast("Código enviado. Revisa tu correo."); }); } }, "Enviar código")),
+    fld("Código del correo", h("input", { name: "code", required: true, inputmode: "numeric", autocomplete: "one-time-code", maxlength: 6 }))), async (fd) => {
+    await api("/personal/sfin/pin", { method: "POST", body: { action: "reset", code: fd.get("code") } });
+    toast("Clave quitada. Ya puedes poner una nueva."); route();
+  }, "Quitar clave");
+}
 function askConnPin() {
-  modal("Acceso protegido", () => fld("Clave", h("input", { name: "pin", type: "password", required: true, autocomplete: "off", autofocus: true })), async (fd) => {
+  modal("Acceso protegido", () => h("div", { class: "stack" }, fld("Clave", h("input", { name: "pin", type: "password", required: true, autocomplete: "off", autofocus: true })), h("button", { class: "linkbtn small", type: "button", onclick: () => forgotPin() }, "¿Olvidaste la clave?")), async (fd) => {
     await api("/personal/sfin/pin", { method: "POST", body: { action: "unlock", pin: fd.get("pin") } });
     route();
   }, "Entrar");
@@ -1507,7 +1516,7 @@ function askConnPin() {
 function connGate() {
   return h("section", { class: "card stack", style: "max-width:420px" }, h("h2", null, "Acceso protegido"), h("p", { class: "small muted", style: "margin:0" }, "Introduce la clave para continuar."),
     h("form", { class: "row", style: "gap:8px", onsubmit: async (e) => { e.preventDefault(); const v = e.target.elements.pin.value; await busy(e.target.querySelector("button"), async () => { await api("/personal/sfin/pin", { method: "POST", body: { action: "unlock", pin: v } }); route(); }); } },
-      h("input", { name: "pin", type: "password", required: true, autocomplete: "off", placeholder: "Clave", style: "flex:1;min-width:160px" }), h("button", { class: "btn primary", type: "submit" }, "Entrar")));
+      h("input", { name: "pin", type: "password", required: true, autocomplete: "off", placeholder: "Clave", style: "flex:1;min-width:160px" }), h("button", { class: "btn primary", type: "submit" }, "Entrar")), h("button", { class: "linkbtn small", type: "button", style: "align-self:flex-start", onclick: () => forgotPin() }, "¿Olvidaste la clave?"));
 }
 function pinBox() {
   const c = state.conn || {};

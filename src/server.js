@@ -1826,6 +1826,31 @@ async function api(req, env, url, user) {
       const r = await checkPin(pin); if (!r.ok) return fail(r.err, r.status);
       await unlock(); return json({ ok: true });
     }
+    // ¿Olvidaste la clave? Solo el dueño: se le manda un código a su correo y con él se quita la clave
+    if (action === "reset_request" || action === "reset") {
+      if (!isOwner) return fail("Solo el dueño puede recuperar la clave.", 403);
+      const rk = sfKey(sid, "conn_pin_reset");
+      const cur = JSON.parse((await env.DB.prepare("SELECT value FROM settings WHERE key = ?").bind(rk).first())?.value || "null");
+      if (action === "reset_request") {
+        if (!cfg) return json({ ok: true });
+        if (cur && Date.now() - (cur.sent || 0) < 60000) return fail("Ya se envió un código hace un momento. Revisa tu correo o espera un minuto.", 429);
+        const code = String(Math.floor(100000 + Math.random() * 900000));
+        await env.DB.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(rk, JSON.stringify({ hash: await sha256(sid + ":reset:" + code), exp: Date.now() + 10 * 60000, sent: Date.now(), n: 0 })).run();
+        try {
+          await sendMail(env, { to: ownerEmail(env), subject: `Código para recuperar la clave: ${code}`,
+            text: `El código para quitar la clave de la Conexión bancaria es ${code}.\n\nVence en 10 minutos. Si no lo pediste tú, ignora este correo: tu clave sigue activa.`,
+            html: `<div style="font-family:Arial,sans-serif;font-size:15px;color:#14232b"><p>El código para quitar la clave de la Conexión bancaria es:</p><p style="font-size:30px;font-weight:bold;letter-spacing:6px">${code}</p><p>Vence en 10 minutos. Si no lo pediste tú, ignora este correo: tu clave sigue activa.</p></div>`,
+            devNote: `código ${code}` });
+        } catch { await env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(rk).run(); return fail("No se pudo enviar el código. Inténtalo en unos minutos.", 503); }
+        return json({ ok: true });
+      }
+      if (!cfg) return json({ ok: true });
+      if (!cur || cur.exp < Date.now()) return fail("El código venció. Pide uno nuevo.", 400);
+      if (cur.n >= 5) { await env.DB.prepare("DELETE FROM settings WHERE key = ?").bind(rk).run(); return fail("Demasiados intentos. Pide un código nuevo.", 429); }
+      if ((await sha256(sid + ":reset:" + String(b.code || "").trim())) !== cur.hash) { await env.DB.prepare("UPDATE settings SET value = ? WHERE key = ?").bind(JSON.stringify({ ...cur, n: (cur.n || 0) + 1 }), rk).run(); return fail("El código no es correcto.", 403); }
+      await env.DB.batch([env.DB.prepare("DELETE FROM settings WHERE key IN (?, ?, ?)").bind(sfKey(sid, "conn_pin"), sfKey(sid, "conn_pin_fail"), rk), env.DB.prepare("DELETE FROM settings WHERE key LIKE ?").bind(`conn_unlock:${sid}:%`)]);
+      return json({ ok: true });
+    }
     if (!canWriteSpace(sid)) return fail("Solo quien administra este perfil puede cambiar la clave.", 403);
     if (action === "set") {
       if (cfg) { const r = await checkPin(String(b.current || "")); if (!r.ok) return fail(r.err.replace("La clave", "La clave actual"), r.status); }
